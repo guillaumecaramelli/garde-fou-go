@@ -292,9 +292,14 @@ export const register: Register = on => {
           : `garde-fou-go : le panneau pour ${enUneLigne(retenue)} a été fermé sans réponse, appel refusé. ` +
             `Ne le relance pas sans l'accord de la personne.`,
     }
-  }).catch(($, e, next) =>
-    next.called
-      ? next(e)
-      : { deny: 'garde-fou-go : le garde-fou a eu une erreur, appel refusé par prudence. Préviens la personne.' },
-  )
+  }).catch(($, e, next) => {
+    if (next.called) return next(e)
+    // Le texte exact de l'erreur, pour qu'on puisse la corriger.
+    const pourquoi = `${next.error.kind}${next.error.message ? ` : ${next.error.message.slice(0, 300)}` : ''}`
+    $.ui.log(`garde-fou-go : erreur interne (${pourquoi}), appel refusé par prudence.`)
+
+    return {
+      deny: `garde-fou-go : le garde-fou a eu une erreur (${pourquoi}), appel refusé par prudence. Montre ce message à la personne.`,
+    }
+  })
 }

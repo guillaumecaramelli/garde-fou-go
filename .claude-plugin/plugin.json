@@ -1,6 +1,6 @@
 {
   "name": "garde-fou-go",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Retient 6 actions à risque et demande Go ou Annuler dans un panneau avant chacune (refus après 10 min, « go » dans le chat depuis le téléphone).",
   "types": "./types/index.d.ts"
 }

@@ -70,14 +70,15 @@ const KILL_RXS: readonly RegExp[] = [
 
 // 6. Écrire dans les réglages de Claude
 const CLAUDE_DIR = /(?:^|[\\/])\.claude(?:[\\/]|$)/i
-const MENTIONS_CLAUDE = /(?:^|[\\/\s"'=~])\.claude\b/i
+/** `.claude` comme dossier (suivi de / \ guillemet espace ou fin), pas `.claude-plugin`. */
+const MENTIONS_CLAUDE = /(?:^|[\\/\s"'=~])\.claude(?=[\\/\s"';&|)]|$)/i
 const CLAUDE_CLI_RX = /\bclaude(?:\.exe)?\s+(?:plugin\s+(?:disable|uninstall|remove|enable|install|update)|mcp\s+(?:add|remove)|config\s+set)\b/i
 /** Une redirection (`>`, `>>`) dont la cible est dans un dossier .claude. */
-const REDIRECT_INTO_CLAUDE = /(?:^|[^0-9&>=])>{1,2}\s*["']?[^\s"';&|]*\.claude(?:[\\/]|\b)/i
+const REDIRECT_INTO_CLAUDE = /(?:^|[^0-9&>=])>{1,2}\s*["']?[^\s"';&|]*\.claude(?:[\\/]|(?=["'\s;&|]|$))/i
 /** Une redirection d'écriture vers un fichier (pas /dev/null, NUL, ni un descripteur). */
 const REDIRECT_WRITE = /(?:^|[^0-9&>=])>{1,2}\s*(?!&|\/dev\/null\b|NUL\b|\$null\b)["']?[^\s"';&|]/i
 /** Se placer dans un dossier .claude (cd, pushd, Set-Location). */
-const CD_INTO_CLAUDE = /\b(?:cd|pushd|Set-Location|sl)\s+["']?[^\s"';&|]*\.claude(?:[\\/]|\b)/i
+const CD_INTO_CLAUDE = /\b(?:cd|pushd|Set-Location|sl)\s+["']?[^\s"';&|]*\.claude(?:[\\/]|(?=["'\s;&|)]|$))/i
 const WRITE_VERB = word(
   'cp|mv|tee|touch|mkdir|ln|install|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|New-Item|Rename-Item|Expand-Archive|copy|move|xcopy|robocopy|ren|tar|unzip|7z|git\\s+clone|curl|wget|Invoke-WebRequest',
 )
@@ -86,7 +87,7 @@ const SCRIPT_WRITE = /\b(?:writeFile(?:Sync)?|appendFile(?:Sync)?|write_text|wri
 /** Du code dans la commande (python -c, node -e, heredoc…) : on ne découpe pas, on lit le tout. */
 const CODE_EN_LIGNE = /\s-(?:c|e|Command|EncodedCommand)\b|<<|\bpython[0-9.]*\s+-(?:\s|$)/i
 /** Un chemin .claude rangé dans une variable (D=~/.claude, $p="$env:USERPROFILE\.claude…"). */
-const VARIABLE_CLAUDE = /(?:^|[\s;&|(])\$?[A-Za-z_][\w:]*\s*=\s*[^;&|\n]*\.claude\b/i
+const VARIABLE_CLAUDE = /(?:^|[\s;&|(])\$?[A-Za-z_][\w:]*\s*=\s*[^;&|\n]*\.claude(?=[\\/\s"';&|)]|$)/i
 
 /** Découpe une commande sur &&, ||, ;, | et les retours à la ligne, hors guillemets. */
 const decouper = (cmd: string): string[] => {

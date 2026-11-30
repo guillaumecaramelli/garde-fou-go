@@ -167,6 +167,9 @@ describe('classify : les 6 actions de la liste', () => {
     expect(retenu('Bash', { command: 'sed -i "s/a/b/" C:/Temp/t.py && python -I C:/Temp/t.py "C:/Users/moi/.claude/projects/p/s.jsonl"' })).toBeUndefined()
     expect(retenu('Bash', { command: 'cp a.json C:/Users/moi/.claude/settings.json' })).toBe(6)
     expect(retenu('Bash', { command: 'cd ~/.claude && sed -i "s/a/b/" settings.json' })).toBe(6)
+    // Le dossier d'un mod (.claude-plugin) n'est pas le dossier de réglages.
+    expect(retenu('Bash', { command: 'sed -i "s/0.3.0/0.3.1/" C:/Temp/mod/.claude-plugin/plugin.json' })).toBeUndefined()
+    expect(retenu('Bash', { command: 'echo {} > C:/Temp/mod/.claude-plugin/plugin.json' })).toBeUndefined()
     // Relecture : ce que le découpage ne doit pas laisser passer.
     expect(retenu('Bash', { command: "sed -i 's/a|b/c;d/' ~/.claude/settings.json" })).toBe(6)
     expect(retenu('Bash', { command: `node -e "const p=require('os').homedir()+'/.claude/settings.json'; require('fs').writeFileSync(p,'{}')"` })).toBe(6)
