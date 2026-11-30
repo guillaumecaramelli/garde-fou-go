@@ -1,0 +1,5 @@
+{
+  "name": "garde-fou-go",
+  "owner": { "name": "guillaumecaramelli" },
+  "plugins": [{ "name": "garde-fou-go", "source": "./" }]
+}
