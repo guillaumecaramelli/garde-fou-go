@@ -223,8 +223,17 @@ const trouveesShell = (raw: string): Trouvee[] => {
 
 const RISQUE: Readonly<Record<Numero, Risque>> = { 1: 'rouge', 2: 'rouge', 3: 'rouge', 4: 'orange', 5: 'orange', 6: 'orange' }
 
+/**
+ * Les actions que le mod retient vraiment (choix du 2026-11-30 : les 3 rouges).
+ * Les 3 orange (4 Notion, 5 tuer un programme, 6 réglages de Claude) restent
+ * reconnues par `detecter`, mais passent sans « go ». Ajouter 4, 5 ou 6 ici les remet.
+ */
+export const ACTIONS_RETENUES: ReadonlySet<Numero> = new Set<Numero>([1, 2, 3])
+let toutesLesActions = false
+
 /** Toutes les actions trouvées dans un seul appel, affichées ensemble. */
-const assembler = (found: readonly Trouvee[], contenu: string): Retenue | undefined => {
+const assembler = (trouvees: readonly Trouvee[], contenu: string): Retenue | undefined => {
+  const found = toutesLesActions ? trouvees : trouvees.filter(f => ACTIONS_RETENUES.has(f.numero))
   if (found.length === 0) return undefined
   const sorted = [...found].sort((a, b) => a.numero - b.numero)
   const first = sorted[0]!
@@ -338,6 +347,16 @@ export const classify = (tool: string, args: Args): Retenue | undefined => {
   }
 
   return classifyMcp(tool, args)
+}
+
+/** Comme `classify`, mais avec les 6 actions reconnues, retenues ou non (pour les tests). */
+export const detecter = (tool: string, args: Args): Retenue | undefined => {
+  toutesLesActions = true
+  try {
+    return classify(tool, args)
+  } finally {
+    toutesLesActions = false
+  }
 }
 
 const IGNORED_KEYS = new Set(['tool_use_id', 'consent', 'agentId', 'requestMeta', 'description'])

@@ -1,15 +1,16 @@
 # garde-fou-go
 
-Mod Claude Code qui retient 6 actions à risque et te demande un **go** dans le chat avant chacune.
+Mod Claude Code qui retient 3 actions à risque et te demande un **go** dans le chat avant chacune.
 
 | # | Risque | Action retenue |
 |---|---|---|
 | 1 | 🔴 | Envoyer un message en ton nom (mail, SMS, WhatsApp, iMessage, Slack… tout outil MCP « send / reply / forward / schedule_message », et un message à une autre session Claude) |
 | 2 | 🔴 | Supprimer des fichiers (`rm`, `del`, `Remove-Item`, `rmdir`, `git clean`…), aussi par Monitor, Desktop Commander ou le terminal de l'appli |
 | 3 | 🔴 | Publier, déployer ou partager (`git push`, PR, `npm publish`, Vercel, Netlify, Render, Hostinger, outils MCP « deploy / publish / share / push_files ») |
-| 4 | 🟠 | Créer, modifier, déplacer ou supprimer dans Notion (les lectures passent) |
-| 5 | 🟠 | Tuer un programme (`taskkill`, `Stop-Process`, `kill`, `.Kill()`) |
-| 6 | 🟠 | Écrire dans les réglages de Claude (dossiers `.claude` sauf mémoire et plans, `claude plugin disable…`, réglages et mode de permission de l'appli) |
+
+Reconnues mais **pas retenues** depuis la 0.6.0 (elles passent sans go) : 4 Notion, 5 tuer un programme, 6 écrire dans les réglages de Claude. Pour en remettre une, ajoute son numéro à `ACTIONS_RETENUES` dans `hooks/classify.ts`.
+
+Conséquence à connaître : sans la 6, Claude peut désactiver ce garde-fou (`claude plugin disable…`) sans te demander go.
 
 ## Installer
 

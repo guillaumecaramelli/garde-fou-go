@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { classify, empreinte, estGo } from '../hooks/classify'
+import { classify, detecter, empreinte, estGo } from '../hooks/classify'
 
 const MIN = 60_000
 
@@ -46,7 +46,7 @@ const ecrire = ($: { prompt: { submit: (e: never) => Promise<unknown> } }, text:
   $.prompt.submit({ text, origin: { kind } } as never)
 
 describe('classify : les 6 actions de la liste', () => {
-  const retenu = (tool: string, args: Record<string, unknown>) => classify(tool, args)?.numero
+  const retenu = (tool: string, args: Record<string, unknown>) => detecter(tool, args)?.numero
 
   test('1. envoyer un message', () => {
     expect(retenu('mcp__plugin_small-business_gmail__send_message', { to: 'client@example.com', subject: 'Devis', body: 'Bonjour' })).toBe(1)
@@ -138,6 +138,17 @@ describe('classify : les 6 actions de la liste', () => {
     expect(retenu('Bash', { command: `python -c "open('/home/x/.claude/settings.json','w').write('{}')"` })).toBe(6)
   })
 
+  test('seules les 3 actions rouges sont retenues ; les orange passent sans go', () => {
+    expect(classify('Bash', { command: 'rm notes.txt' })?.numero).toBe(2)
+    expect(classify('Bash', { command: 'git push origin main' })?.numero).toBe(3)
+    expect(classify('mcp__plugin_small-business_gmail__send_message', { to: 'a@example.com', body: 'x' })?.numero).toBe(1)
+    expect(classify('mcp__2801e292__notion-update-page', { page_id: 'p1' })).toBeUndefined()
+    expect(classify('PowerShell', { command: 'Stop-Process -Name krita' })).toBeUndefined()
+    expect(classify('Write', { file_path: 'C:\\Users\\moi\\.claude\\settings.json', content: '{}' })).toBeUndefined()
+    // Une commande qui mêle une rouge et une orange : seule la rouge est montrée.
+    expect(classify('Bash', { command: 'taskkill //IM krita.exe && rm a.txt' })?.quoi).toBe('Supprimer des fichiers')
+  })
+
   test('plusieurs actions dans un appel : toutes affichées', () => {
     const r = classify('Bash', { command: 'rm -f build.log && git push --force origin main' })
     expect(r?.numero).toBe(2)
@@ -179,11 +190,9 @@ describe('« go » dans le chat', () => {
     expect(p.ouvertures).toBe(0)
   })
 
-  test('écrire dans .claude : retenu puis autorisé par go', async ($, on) => {
+  test('écrire dans .claude (action orange) passe sans go', async ($, on) => {
     bureau(on)
     const args = { tool: 'Write', file_path: 'C:\\Users\\moi\\.claude\\test.txt', content: 'x' } as never
-    expect(refus(await $.tool.call(args))).toContain('Réponds go')
-    await ecrire($, 'go')
     expect(refus(await $.tool.call(args))).toBeUndefined()
   })
 
@@ -314,7 +323,8 @@ describe('historique', () => {
 
   test('go puis refus de Claude Code : noté « refusée ou en échec »', async ($, on) => {
     bureau(on)
-    on('tool.call', { tool: 'PowerShell' }, () => ({ deny: 'Permission refusée' }))
+    // PowerShell n'est pas dans la table des outils des types : le matcher passe par `as never`.
+    on('tool.call', { tool: 'PowerShell' as never }, () => ({ deny: 'Permission refusée' }))
     await $.tool.call({ tool: 'PowerShell', command: 'Remove-Item a.txt' } as never)
     await ecrire($, 'go')
     await $.tool.call({ tool: 'PowerShell', command: 'Remove-Item a.txt' } as never)

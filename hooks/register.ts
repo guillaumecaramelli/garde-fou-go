@@ -179,7 +179,7 @@ export const register: Register = on => {
 
     return {
       text: [
-        'garde-fou-go est actif (6 actions retenues, aucun appel de modèle).',
+        'garde-fou-go est actif (3 actions retenues : envoyer un message, supprimer, publier ; aucun appel de modèle).',
         bilan(liste, maintenant),
         `Appel qui attend un go dans le chat : ${reste(attendUnGo)}.`,
         `Go accordé, pas encore utilisé : ${reste(goAccorde)}.`,
