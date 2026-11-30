@@ -8,7 +8,11 @@ const MIN = 60_000
 const refus = (r: { deny?: string; isError?: boolean; text?: string }): string | undefined =>
   r.deny ?? (r.isError === true ? r.text : undefined)
 
-/** Ce qui se trouve sous le mod : un bureau branché, un Bash qui répond « fait ». */
+/**
+ * Ce qui se trouve sous le mod : des écrans branchés (le bureau par défaut), un Bash
+ * qui répond « fait », et le chat qui garde le contexte ajouté par le mod.
+ */
+const contextes: (readonly string[] | undefined)[] = []
 const bureau = (on: On, surfaces: readonly string[] = ['desktop']) => {
   const clock = mock.clock(on)
   on('session.surfaces', () => ({ value: surfaces as never }))
@@ -17,74 +21,28 @@ const bureau = (on: On, surfaces: readonly string[] = ['desktop']) => {
   on('ui.toast', () => ({ value: undefined as never }))
   on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: 'fait', stderr: '', interrupted: false } as never }))
   on('tool.call', { tool: 'Write' }, () => ({ result: { type: 'create' } as never }))
+  on('prompt.submit', (_, e) => {
+    contextes.push(e.context)
+    return { text: e.text, context: e.context }
+  })
 
   return clock
 }
 
-/** Les props d'un panneau tel que le moteur les donne. */
-const PANE = {
-  plugin: 'garde-fou-go',
-  component: 'Pane',
-  requestId: 'garde-fou',
-  props: { title: 'Garde-fou', isFocused: true, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
-} as const
-
-/**
- * Le panneau : le moteur dit s'il s'affiche ; `ouvertures` compte les ouvertures,
- * `ouvert()` attend la prochaine.
- */
-const panneau = (on: On, isPlaced = true) => {
-  const etat = { ouvertures: 0, fermetures: 0 }
-  let reveil: (() => void) | undefined
+/** Aucun panneau ne doit s'ouvrir : `ouvertures` les compte. */
+const panneau = (on: On) => {
+  const etat = { ouvertures: 0 }
   on('ui.open', () => {
     etat.ouvertures += 1
-    reveil?.()
-
-    return { value: (isPlaced ? { isPlaced: true } : { isPlaced: false, reason: 'trop étroit' }) as never }
+    return { value: { isPlaced: true } as never }
   })
-  on('ui.close', () => {
-    etat.fermetures += 1
 
-    return { value: undefined } as never
-  })
-  const ouvert = () => new Promise<void>(resolve => (reveil = resolve))
-
-  return { etat, ouvert }
+  return etat
 }
 
-/** Ce que montre le panneau, et un clic sur un de ses boutons. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Moteur = Parameters<Extract<Parameters<typeof test>[1], (...args: any[]) => unknown>>[0]
-const lire = async ($: Moteur) => {
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const textes = await Promise.all(
-    ['Quoi', 'À qui', 'Contenu', 'autre', 'Rien'].map(async mot => (await ui.find({ type: 'Text', text: new RegExp(mot) }))?.text),
-  )
-  await ui.unmount()
-
-  return textes.filter((t): t is string => t !== undefined).join('\n')
-}
-/** Les clés des boutons dessinés (une par action : `go-<id>`, `annuler-<id>`). */
-const cles = (noeud: unknown, trouvees: string[] = []): string[] => {
-  if (Array.isArray(noeud)) for (const n of noeud) cles(n, trouvees)
-  else if (noeud !== null && typeof noeud === 'object') {
-    for (const [k, v] of Object.entries(noeud)) {
-      if (k === 'key' && typeof v === 'string') trouvees.push(v)
-      else cles(v, trouvees)
-    }
-  }
-
-  return trouvees
-}
-/** Un clic de la personne, après avoir lu (plus d'une seconde) ; `vite` : un double clic. */
-const cliquer = async ($: Moteur, bouton: 'go' | 'annuler', clock: ReturnType<typeof mock.clock>, vite = false) => {
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const cle = cles(await ui.drawn()).find(k => k.startsWith(`${bouton}-`))
-  if (cle === undefined) throw new Error(`pas de bouton ${bouton}`)
-  if (!vite) await clock.advance(1001)
-  await ui.press({ key: cle })
-  await ui.unmount()
-}
+/** Un message tapé par la personne. */
+const ecrire = ($: { prompt: { submit: (e: never) => Promise<unknown> } }, text: string, kind = 'sdk') =>
+  $.prompt.submit({ text, origin: { kind } } as never)
 
 describe('classify : les 6 actions de la liste', () => {
   const retenu = (tool: string, args: Record<string, unknown>) => classify(tool, args)?.numero
@@ -201,233 +159,113 @@ describe('classify : les 6 actions de la liste', () => {
   })
 })
 
-describe('sur l’ordinateur : panneau Go / Annuler', () => {
-  test('une action hors liste passe sans panneau', async ($, on) => {
+
+describe('« go » dans le chat', () => {
+  test('une action hors liste passe sans rien demander', async ($, on) => {
     bureau(on)
-    const p = panneau(on)
     const r = await $.tool.call({ tool: 'Bash', command: 'ls' })
     expect(refus(r)).toBeUndefined()
-    expect(p.etat.ouvertures).toBe(0)
   })
 
-  test('Go laisse passer cet appel, et le suivant redemande', async ($, on) => {
-    const clock = bureau(on)
-    const p = panneau(on)
-    const pret = p.ouvert()
-    const appel = $.tool.call({ tool: 'Bash', command: 'rm -rf C:/TRAVAIL/old' })
-    await pret
-    const vu = await lire($)
-    expect(vu).toContain('Quoi : Supprimer des fichiers')
-    expect(vu).toContain('À qui : C:/TRAVAIL/old')
-    expect(vu).toContain('Contenu : Bash : rm -rf C:/TRAVAIL/old')
-    await cliquer($, 'go', clock)
-    expect(refus(await appel)).toBeUndefined()
-    expect(p.etat.fermetures).toBeGreaterThan(0)
-
-    const pret2 = p.ouvert()
-    const appel2 = $.tool.call({ tool: 'Bash', command: 'rm -rf C:/TRAVAIL/old' })
-    await pret2
-    expect(p.etat.ouvertures).toBe(2)
-    await cliquer($, 'annuler', clock)
-    expect(refus(await appel2)).toContain('Annuler')
-  })
-
-  test('Annuler refuse', async ($, on) => {
-    const clock = bureau(on)
-    const p = panneau(on)
-    const pret = p.ouvert()
-    const appel = $.tool.call({ tool: 'Bash', command: 'git push origin main' })
-    await pret
-    await cliquer($, 'annuler', clock)
-    expect(refus(await appel)).toContain('cliqué Annuler')
-  })
-
-  test('deux actions à la fois : une par une, chacune son clic', async ($, on) => {
-    const clock = bureau(on)
-    const p = panneau(on)
-    const pret = p.ouvert()
-    const a = $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
-    await pret
-    const pret2 = p.ouvert()
-    const b = $.tool.call({ tool: 'Bash', command: 'git push origin main' })
-    await pret2
-    const vu = await lire($)
-    expect(vu).toContain('Supprimer des fichiers')
-    expect(vu).toContain('+ 1 autre')
-    await cliquer($, 'go', clock)
-    expect(refus(await a)).toBeUndefined()
-    expect(await lire($)).toContain('Publier')
-    await cliquer($, 'annuler', clock)
-    expect(refus(await b)).toContain('Annuler')
-  })
-
-  test('un double clic sur Go ne valide pas l’action suivante', async ($, on) => {
-    const clock = bureau(on)
-    const p = panneau(on)
-    const pret = p.ouvert()
-    const a = $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
-    await pret
-    const pret2 = p.ouvert()
-    const b = $.tool.call({ tool: 'Bash', command: 'git push origin main' })
-    await pret2
-    await lire($)
-    await cliquer($, 'go', clock)
-    expect(refus(await a)).toBeUndefined()
-    // Le 2e clic arrive tout de suite sur la nouvelle action : ignoré.
-    await cliquer($, 'go', clock, true)
-    expect(await lire($)).toContain('Publier')
-    await cliquer($, 'annuler', clock)
-    expect(refus(await b)).toContain('Annuler')
-  })
-
-  test('piloter le clavier pendant qu’une action attend : refusé', async ($, on) => {
-    const clock = bureau(on)
-    const p = panneau(on)
-    const pret = p.ouvert()
-    const a = $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
-    await pret
-    const r = await $.tool.call({ tool: 'PowerShell', command: '(New-Object -ComObject wscript.shell).SendKeys("{ENTER}")' } as never)
-    expect(refus(r)).toContain('clavier')
-    await cliquer($, 'annuler', clock)
-    expect(refus(await a)).toContain('Annuler')
-  })
-
-  test('panneau impossible à afficher : refus et « go » dans le chat', async ($, on) => {
+  test('une action retenue est refusée tout de suite, sans panneau ni attente', async ($, on) => {
     bureau(on)
-    panneau(on, false)
-    const r = await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
-    expect(refus(r)).toContain("n'a pas pu s'afficher")
+    const p = panneau(on)
+    // Aucune avance d'horloge : le crochet répond sans attendre (0.3.x attendait un clic et dépassait ses 10 s).
+    const r = await $.tool.call({ tool: 'Bash', command: 'rm -rf C:/TRAVAIL/old' })
     expect(refus(r)).toContain('Réponds go')
+    expect(refus(r)).toContain('Quoi : Supprimer des fichiers')
+    expect(refus(r)).toContain('À qui : C:/TRAVAIL/old')
+    expect(p.ouvertures).toBe(0)
   })
 
-  test('sans clic en 10 minutes : refus', async ($, on) => {
-    const clock = bureau(on)
-    const p = panneau(on)
-    const pret = p.ouvert()
-    const appel = $.tool.call({ tool: 'Bash', command: 'rm notes.txt' })
-    await pret
-    await clock.advance(9 * MIN)
-    await clock.advance(1 * MIN + 1)
-    expect(refus(await appel)).toContain('10 minutes')
-    expect(await lire($)).toContain('Rien en attente')
-  })
-
-  test('un Go à 9 minutes compte', async ($, on) => {
-    const clock = bureau(on)
-    const p = panneau(on)
-    const pret = p.ouvert()
-    const appel = $.tool.call({ tool: 'Bash', command: 'rm notes.txt' })
-    await pret
-    await clock.advance(9 * MIN)
-    await cliquer($, 'go', clock)
-    expect(refus(await appel)).toBeUndefined()
-  })
-})
-
-describe('au téléphone (Remote Control) : « go » dans le chat', () => {
-  const contextes: (readonly string[] | undefined)[] = []
-  const chat = (on: On) =>
-    on('prompt.submit', (_, e) => {
-      contextes.push(e.context)
-      return { text: e.text, context: e.context }
-    })
-
-  test('refus, puis « go » laisse passer le même appel une seule fois', async ($, on) => {
+  test('écrire dans .claude : retenu puis autorisé par go', async ($, on) => {
     bureau(on)
-    chat(on)
-    const p = panneau(on)
+    const args = { tool: 'Write', file_path: 'C:\\Users\\moi\\.claude\\test.txt', content: 'x' } as never
+    expect(refus(await $.tool.call(args))).toContain('Réponds go')
+    await ecrire($, 'go')
+    expect(refus(await $.tool.call(args))).toBeUndefined()
+  })
 
-    await $.prompt.submit({ text: 'supprime le vieux dossier', origin: { kind: 'bridge' } } as never)
+  test('appli de bureau : go laisse passer le même appel une seule fois', async ($, on) => {
+    bureau(on)
     const r1 = await $.tool.call({ tool: 'Bash', command: 'rm -rf C:/TRAVAIL/old' })
-    expect(refus(r1)).toContain('téléphone')
     expect(refus(r1)).toContain('Réponds go')
-    expect(p.etat.ouvertures).toBe(0)
 
-    await $.prompt.submit({ text: 'go', origin: { kind: 'bridge' } } as never)
+    await ecrire($, 'go')
     expect(contextes.at(-1)?.join(' ')).toContain('a répondu « go »')
 
-    const r2 = await $.tool.call({ tool: 'Bash', command: 'rm -rf C:/TRAVAIL/old' })
-    expect(refus(r2)).toBeUndefined()
+    expect(refus(await $.tool.call({ tool: 'Bash', command: 'rm -rf C:/TRAVAIL/old' }))).toBeUndefined()
+    expect(refus(await $.tool.call({ tool: 'Bash', command: 'rm -rf C:/TRAVAIL/old' }))).toContain('Réponds go')
+  })
 
-    const r3 = await $.tool.call({ tool: 'Bash', command: 'rm -rf C:/TRAVAIL/old' })
-    expect(refus(r3)).toContain('téléphone')
+  test('terminal et téléphone : go compte aussi', async ($, on) => {
+    bureau(on, ['terminal'])
+    for (const kind of ['composer', 'bridge']) {
+      await $.tool.call({ tool: 'Bash', command: 'git push origin main' })
+      await ecrire($, 'go', kind)
+      expect(refus(await $.tool.call({ tool: 'Bash', command: 'git push origin main' }))).toBeUndefined()
+    }
   })
 
   test('le « go » ne vaut pas pour un autre appel', async ($, on) => {
     bureau(on)
-    chat(on)
-    await $.prompt.submit({ text: 'vas-y', origin: { kind: 'bridge' } } as never)
     await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
-    await $.prompt.submit({ text: 'go', origin: { kind: 'bridge' } } as never)
-    const autre = await $.tool.call({ tool: 'Bash', command: 'rm b.txt' })
-    expect(refus(autre)).toContain('téléphone')
+    await ecrire($, 'go')
+    expect(refus(await $.tool.call({ tool: 'Bash', command: 'rm b.txt' }))).toContain('Réponds go')
   })
 
   test('un autre appel retenu entre-temps ne gâche pas le go', async ($, on) => {
     bureau(on)
-    chat(on)
-    await $.prompt.submit({ text: 'vas-y', origin: { kind: 'bridge' } } as never)
     await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
-    await $.prompt.submit({ text: 'go', origin: { kind: 'bridge' } } as never)
+    await ecrire($, 'go')
     await $.tool.call({ tool: 'Bash', command: 'rm b.txt' })
-    const r = await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
-    expect(refus(r)).toBeUndefined()
+    expect(refus(await $.tool.call({ tool: 'Bash', command: 'rm a.txt' }))).toBeUndefined()
   })
 
   test('un autre message que « go » annule l’attente', async ($, on) => {
     bureau(on)
-    chat(on)
-    await $.prompt.submit({ text: 'vas-y', origin: { kind: 'bridge' } } as never)
     await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
-    await $.prompt.submit({ text: 'attends', origin: { kind: 'bridge' } } as never)
-    await $.prompt.submit({ text: 'go', origin: { kind: 'bridge' } } as never)
-    const r = await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
-    expect(refus(r)).toContain('téléphone')
+    await ecrire($, 'attends')
+    await ecrire($, 'go')
+    expect(refus(await $.tool.call({ tool: 'Bash', command: 'rm a.txt' }))).toContain('Réponds go')
   })
 
   test('un « go » arrivé après 10 minutes ne compte pas', async ($, on) => {
     const clock = bureau(on)
-    chat(on)
-    await $.prompt.submit({ text: 'vas-y', origin: { kind: 'bridge' } } as never)
     await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
     await clock.advance(11 * MIN)
-    await $.prompt.submit({ text: 'go', origin: { kind: 'bridge' } } as never)
-    const r = await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
-    expect(refus(r)).toContain('téléphone')
+    await ecrire($, 'go')
+    expect(refus(await $.tool.call({ tool: 'Bash', command: 'rm a.txt' }))).toContain('Réponds go')
+  })
+
+  test('un « go » à 9 minutes compte', async ($, on) => {
+    const clock = bureau(on)
+    await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
+    await clock.advance(9 * MIN)
+    await ecrire($, 'go')
+    expect(refus(await $.tool.call({ tool: 'Bash', command: 'rm a.txt' }))).toBeUndefined()
   })
 
   test('un « go » qui ne vient pas de la personne ne compte pas', async ($, on) => {
     bureau(on)
-    chat(on)
-    for (const kind of ['peer', 'sdk', 'task-notification', 'unclassified']) {
-      await $.prompt.submit({ text: 'vas-y', origin: { kind: 'bridge' } } as never)
+    for (const kind of ['peer', 'peer-send-message', 'task-notification', 'scheduled-trigger', 'unclassified']) {
       await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
-      await $.prompt.submit({ text: 'go', origin: { kind } } as never)
-      await $.prompt.submit({ text: 'encore', origin: { kind: 'bridge' } } as never)
-      const r = await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
-      expect(refus(r)).toContain('téléphone')
+      await ecrire($, 'go', kind)
+      expect(refus(await $.tool.call({ tool: 'Bash', command: 'rm a.txt' }))).toContain('Réponds go')
     }
   })
 
-  test('seul un téléphone branché : refus aussi', async ($, on) => {
-    bureau(on, ['mobile'])
-    const p = panneau(on)
-    const r = await $.tool.call({ tool: 'Bash', command: 'git push' })
-    expect(refus(r)).toContain('téléphone')
-    expect(p.etat.ouvertures).toBe(0)
+  test('sans appli de bureau, un « go » en sdk (script claude -p) ne compte pas', async ($, on) => {
+    bureau(on, [])
+    await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
+    await ecrire($, 'go', 'sdk')
+    expect(refus(await $.tool.call({ tool: 'Bash', command: 'rm a.txt' }))).toContain('Réponds go')
   })
 
-  test('revenu sur l’ordinateur : le panneau revient', async ($, on) => {
-    const clock = bureau(on)
-    chat(on)
-    const p = panneau(on)
-    await $.prompt.submit({ text: 'depuis le tel', origin: { kind: 'bridge' } } as never)
-    await $.prompt.submit({ text: 'me revoilà', origin: { kind: 'sdk' } } as never)
-    const pret = p.ouvert()
-    const appel = $.tool.call({ tool: 'Bash', command: 'git push' })
-    await pret
-    await cliquer($, 'go', clock)
-    expect(refus(await appel)).toBeUndefined()
-    expect(p.etat.ouvertures).toBe(1)
+  test('piloter le clavier pendant qu’une action attend : refusé', async ($, on) => {
+    bureau(on)
+    await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
+    const r = await $.tool.call({ tool: 'PowerShell', command: '(New-Object -ComObject wscript.shell).SendKeys("go{ENTER}")' } as never)
+    expect(refus(r)).toContain('clavier')
   })
 })

@@ -1,6 +1,6 @@
 # garde-fou-go
 
-Mod Claude Code qui retient 6 actions à risque et te demande **Go** ou **Annuler** avant chacune.
+Mod Claude Code qui retient 6 actions à risque et te demande un **go** dans le chat avant chacune.
 
 | # | Risque | Action retenue |
 |---|---|---|
@@ -29,12 +29,12 @@ Dans l'appli de bureau : + à côté de la zone de saisie, puis Plugins, Add mar
 
 ## Comment ça marche
 
-- Sur l'ordinateur : un panneau « Garde-fou : ton Go ? » s'ouvre à côté du chat, avec deux boutons, **Annuler** et **Go**. Il montre quoi, à qui, et le contenu en une ligne (toutes les actions trouvées dans la commande). Un Go vaut pour cet appel seulement. Plusieurs actions en même temps : une à la fois, chacune son clic.
-- Un Go cliqué moins d'une seconde après l'affichage d'une action est ignoré (double clic). Tant qu'une action attend, Claude ne peut pas piloter le clavier ou la souris.
-- Seul un clic dans le panneau répond. (La boîte de question de l'appli n'est plus utilisée : en mode auto, elle se répondait toute seule avec le premier bouton.)
-- Sans clic en 10 minutes, ou panneau fermé : refus. Panneau impossible à afficher : refus, et Claude doit te demander « go » dans le chat.
-- Depuis le téléphone (Remote Control), où les boutons ne s'affichent pas : l'appel est refusé, le mod écrit lui-même dans la conversation ce qu'il a retenu, et Claude doit te demander « go ». Ton « go » tapé au téléphone (ou au terminal) laisse passer ce même appel, une seule fois, dans les 10 minutes.
-- `/garde-fou` : l'état du mod (origine du dernier message, mode téléphone ou ordinateur, go en attente).
+- Une action retenue est refusée tout de suite. Le mod écrit lui-même dans la conversation ce qu'il a retenu (quoi, à qui, le contenu en une ligne), et Claude doit s'arrêter et te demander « go ».
+- Ton « go » laisse passer ce même appel, une seule fois, dans les 10 minutes. Un autre message que « go » annule l'attente.
+- Le « go » compte quand tu le tapes : dans l'appli de bureau, au terminal ou au téléphone (Remote Control). Un message d'une autre session, d'une tâche planifiée ou d'un script (`claude -p`) ne compte pas.
+- Tant qu'une action attend, Claude ne peut pas piloter le clavier ou la souris (il pourrait taper « go » à ta place).
+- `/garde-fou` : l'état du mod (origine du dernier message, go en attente).
+- Pourquoi plus de panneau Go / Annuler (0.3.x) : un crochet `tool.call` n'a que 10 secondes de temps à lui. Attendre un clic les dépassait, et chaque action retenue était refusée avec « timeout ».
 - Aucun appel de modèle : le mod ne coûte rien.
 
 ## Limites
