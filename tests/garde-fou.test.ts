@@ -13,8 +13,9 @@ const refus = (r: { deny?: string; isError?: boolean; text?: string }): string |
  * qui répond « fait », et le chat qui garde le contexte ajouté par le mod.
  */
 const contextes: (readonly string[] | undefined)[] = []
-const bureau = (on: On, surfaces: readonly string[] = ['desktop']) => {
+const bureau = (on: On, surfaces: readonly string[] = ['desktop'], store?: Record<string, unknown>) => {
   const clock = mock.clock(on)
+  mock.store(on, store)
   on('session.surfaces', () => ({ value: surfaces as never }))
   on('ui.status', () => ({ value: undefined as never }))
   on('ui.log', () => ({ value: undefined as never }))
@@ -267,5 +268,123 @@ describe('« go » dans le chat', () => {
     await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
     const r = await $.tool.call({ tool: 'PowerShell', command: '(New-Object -ComObject wscript.shell).SendKeys("go{ENTER}")' } as never)
     expect(refus(r)).toContain('clavier')
+  })
+})
+
+/** Le panneau d'historique tel que le moteur le dessine. */
+const HISTORIQUE = {
+  plugin: 'garde-fou-go',
+  component: 'Pane',
+  requestId: 'garde-fou-historique',
+  props: { title: 'Garde-fou : historique', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
+} as const
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Moteur = Parameters<Extract<Parameters<typeof test>[1], (...args: any[]) => unknown>>[0]
+/** Tout le texte du panneau d'historique, sur le bureau et au terminal (les deux doivent dire pareil). */
+const lirePanneau = async ($: Moteur): Promise<string> => {
+  const vus: string[] = []
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({ ...HISTORIQUE, surface })
+    const textes: string[] = []
+    for (const mot of ['7 derniers jours', 'Rien de retenu', '—']) {
+      for (const t of (await ui.findAll?.({ type: 'Text', text: new RegExp(mot) })) ?? [await ui.find({ type: 'Text', text: new RegExp(mot) })]) {
+        if (t?.text !== undefined) textes.push(t.text)
+      }
+    }
+    await ui.unmount()
+    vus.push(textes.join('\n'))
+  }
+  expect(vus[1]).toBe(vus[0])
+
+  return vus[0]!
+}
+
+describe('historique', () => {
+  test('go puis action faite : notée « go, faite », et comptée dans le bilan', async ($, on) => {
+    bureau(on)
+    await $.tool.call({ tool: 'Bash', command: 'rm -rf C:/TRAVAIL/old' })
+    expect(await lirePanneau($)).toContain('Supprimer des fichiers · C:/TRAVAIL/old — attend ton go')
+    await ecrire($, 'go')
+    await $.tool.call({ tool: 'Bash', command: 'rm -rf C:/TRAVAIL/old' })
+    const vu = await lirePanneau($)
+    expect(vu).toContain('— go, faite')
+    expect(vu).toContain('1 retenue(s) · 1 faite(s) avec ton go')
+  })
+
+  test('go puis refus de Claude Code : noté « refusée ou en échec »', async ($, on) => {
+    bureau(on)
+    on('tool.call', { tool: 'PowerShell' }, () => ({ deny: 'Permission refusée' }))
+    await $.tool.call({ tool: 'PowerShell', command: 'Remove-Item a.txt' } as never)
+    await ecrire($, 'go')
+    await $.tool.call({ tool: 'PowerShell', command: 'Remove-Item a.txt' } as never)
+    const vu = await lirePanneau($)
+    expect(vu).toContain('— go, mais refusée ou en échec ensuite')
+    expect(vu).toContain('1 refusée(s) ensuite par Claude Code')
+  })
+
+  test('un autre message : « laissée tomber » ; une autre action entre-temps aussi', async ($, on) => {
+    bureau(on)
+    await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
+    await $.tool.call({ tool: 'Bash', command: 'git push origin main' })
+    await ecrire($, 'non attends')
+    const vu = await lirePanneau($)
+    expect(vu).toContain('Supprimer des fichiers · a.txt — laissée tomber')
+    expect(vu).toContain('Publier ou mettre en ligne')
+    expect(vu).toContain('2 laissée(s) tomber ou sans réponse')
+  })
+
+  test('sans réponse en 10 minutes : « sans réponse »', async ($, on) => {
+    const clock = bureau(on)
+    await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
+    await clock.advance(11 * MIN)
+    expect(await lirePanneau($)).toContain('— sans réponse')
+  })
+
+  test('un go trop tard : noté', async ($, on) => {
+    const clock = bureau(on)
+    await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
+    await clock.advance(11 * MIN)
+    await ecrire($, 'go')
+    expect(await lirePanneau($)).toContain('— go arrivé trop tard')
+  })
+
+  test('le pilotage du clavier refusé est noté', async ($, on) => {
+    bureau(on)
+    await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
+    await $.tool.call({ tool: 'PowerShell', command: '(New-Object -ComObject wscript.shell).SendKeys("go")' } as never)
+    const vu = await lirePanneau($)
+    expect(vu).toContain('Piloter le clavier ou la souris')
+    expect(vu).toContain('1 pilotage(s) du clavier refusé(s)')
+  })
+
+  test('l’historique des sessions d’avant est montré', async ($, on) => {
+    const clock = bureau(on, ['desktop'], {
+      'historique-1': [{ id: 'x', quand: 0, risque: 'rouge', quoi: 'Envoyer un message', aQui: 'Paul', issue: 'faite' }],
+    })
+    on('command.register', () => ({ value: { command: 'garde-fou' } as never }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }) as never)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true } as never)
+    await clock.advance(60 * MIN)
+    const vu = await lirePanneau($)
+    expect(vu).toContain('Envoyer un message · Paul — go, faite')
+    expect(vu).toContain('1 retenue(s)')
+  })
+
+  test('rien de retenu : le panneau le dit', async ($, on) => {
+    bureau(on)
+    expect(await lirePanneau($)).toContain('Rien de retenu')
+  })
+
+  test('/garde-fou ouvre le panneau, donne le bilan, et n’annule pas l’attente', async ($, on) => {
+    bureau(on)
+    const p = panneau(on)
+    await $.tool.call({ tool: 'Bash', command: 'rm a.txt' })
+    await $.prompt.submit({ text: '/garde-fou', command: { name: 'garde-fou', args: '' }, origin: { kind: 'sdk' } } as never)
+    const r = await $.command.run({ command: 'garde-fou', args: '', origin: { kind: 'sdk' } } as never)
+    expect((r as { text?: string }).text).toContain('7 derniers jours : 1 retenue(s)')
+    expect(p.ouvertures).toBe(1)
+    await ecrire($, 'go')
+    expect(refus(await $.tool.call({ tool: 'Bash', command: 'rm a.txt' }))).toBeUndefined()
   })
 })

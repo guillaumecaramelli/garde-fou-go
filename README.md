@@ -33,7 +33,7 @@ Dans l'appli de bureau : + à côté de la zone de saisie, puis Plugins, Add mar
 - Ton « go » laisse passer ce même appel, une seule fois, dans les 10 minutes. Un autre message que « go » annule l'attente.
 - Le « go » compte quand tu le tapes : dans l'appli de bureau, au terminal ou au téléphone (Remote Control). Un message d'une autre session, d'une tâche planifiée ou d'un script (`claude -p`) ne compte pas.
 - Tant qu'une action attend, Claude ne peut pas piloter le clavier ou la souris (il pourrait taper « go » à ta place).
-- `/garde-fou` : l'état du mod (origine du dernier message, go en attente).
+- `/garde-fou` : le bilan des 7 derniers jours et ce qui attend un go. La commande ouvre aussi le panneau **Garde-fou : historique** à côté du chat : chaque action retenue, la plus récente en haut, avec ce qu'elle est devenue (go et faite, refusée ensuite par Claude Code, laissée tomber, sans réponse, go trop tard). L'historique est gardé d'une session à l'autre (500 dernières actions). Taper `/garde-fou` n'annule pas une action en attente.
 - Pourquoi plus de panneau Go / Annuler (0.3.x) : un crochet `tool.call` n'a que 10 secondes de temps à lui. Attendre un clic les dépassait, et chaque action retenue était refusée avec « timeout ».
 - Aucun appel de modèle : le mod ne coûte rien.
 

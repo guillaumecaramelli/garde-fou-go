@@ -1,5 +1,6 @@
 {
   "name": "garde-fou-go",
-  "version": "0.4.0",
-  "description": "Retient 6 actions à risque et demande un « go » dans le chat avant chacune (valable 10 min, une fois)."
+  "version": "0.5.0",
+  "description": "Retient 6 actions à risque, demande un « go » dans le chat avant chacune (valable 10 min, une fois) et garde l’historique de ce qu’il a retenu.",
+  "types": "./types/index.d.ts"
 }
